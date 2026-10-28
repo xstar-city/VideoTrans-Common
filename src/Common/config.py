@@ -39,6 +39,11 @@ TRANSLATION_GUIDELINES_FILENAME = 'translation_guidelines.txt'
 ASR_DIRNAME = 'ASR'
 # ASR 全文输出文件名（SRT 格式，含时间戳）
 ASR_FULL_TEXT_FILENAME = 'full_text.srt'
+# 自动生成的全局 ASR 参考 SRT 文件名（precise 模式无人工 SRT 时，
+# 从 diarization ASR 的全局长音频识别 JSON 切分长句生成）。
+# 固定存放在 segments/ASR/ 下，绝不写到视频旁边——避免被
+# find_matching_srt_by_audio_stem 误认为人工 SRT（命名/存放双重隔离）。
+AUTO_GLOBAL_ASR_SRT_FILENAME = 'auto-global-asr.srt'
 # ASR 句子校准日志
 ASR_SENTENCE_RECONCILE_FILENAME = 'sentence-reconcile-log.md'
 # ASR 句子合并日志
