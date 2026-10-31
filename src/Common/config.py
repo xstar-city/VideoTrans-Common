@@ -98,7 +98,9 @@ TTS_TARGET_SAMPLE_RATE = 48000
 TTS_SPEECH_RATE_PREFERENCE_DEFAULT = 1.0
 # TTS 时长感知翻译：每个片段至少保留的合格候选音频数量
 TTS_AWARE_MIN_CANDIDATE_COUNT = 3
-# TTS 时长感知翻译：每个句子的最大时长调整重试次数（LLM 重新调整翻译的次数）
+# TTS 时长感知翻译：重译预算上限（通用模型单请求定向重译每次计 1，
+# 00 原则 31 禁多路并发；池游走预算独立、不占本预算）——耗尽仍出窗
+# 走冻结兜底
 TTS_AWARE_MAX_DURATION_RETRIES = 10
 
 # ── 最终音频响度（客户端与服务端共享的默认值） ──────────────
