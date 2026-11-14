@@ -4,6 +4,7 @@
 - probe: ffprobe 查询与 GPU 检测
 - ffmpeg_ops: 音频提取/替换、视频压缩
 - merge: 视频片段合并（仅供独立工具使用，主流水线不再切分/调速视频）
+- logo_overlay: 品牌水印避让选位与滤镜链（检测依赖 numpy/PIL，缺失时回退 tr）
 
 命名常量和路径构建函数（如 build_translated_output_path、PIPELINE_DERIVED_STEM_MARKERS）
 在 Common.config 中定义，不从本模块导出。
