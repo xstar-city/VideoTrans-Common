@@ -39,6 +39,11 @@ TRANSLATION_GUIDELINES_FILENAME = 'translation_guidelines.txt'
 ASR_DIRNAME = 'ASR'
 # ASR 全文输出文件名（SRT 格式，含时间戳）
 ASR_FULL_TEXT_FILENAME = 'full_text.srt'
+# 自动生成的全局 ASR 参考 SRT 文件名（precise 模式无人工 SRT 时，
+# 从 diarization ASR 的全局长音频识别 JSON 切分长句生成）。
+# 固定存放在 segments/ASR/ 下，绝不写到视频旁边——避免被
+# find_matching_srt_by_audio_stem 误认为人工 SRT（命名/存放双重隔离）。
+AUTO_GLOBAL_ASR_SRT_FILENAME = 'auto-global-asr.srt'
 # ASR 句子校准日志
 ASR_SENTENCE_RECONCILE_FILENAME = 'sentence-reconcile-log.md'
 # ASR 句子合并日志
@@ -78,18 +83,30 @@ FULL_TRANSLATION_SRT_FILENAME = 'full_translation.srt'
 # 存放于 segments/ 根目录，每次 edit_rerun 会话追加一行
 EDIT_RERUN_LOG_FILENAME = 'edit_rerun_log.jsonl'
 
+# TTS 目标采样率（Hz），客户端 ffmpeg 提取音频和服务端混音均使用此值
+TTS_TARGET_SAMPLE_RATE = 48000
+
 # ── TTS 时长感知翻译参数（客户端与服务端共享的默认值） ──────
 # 客户端 argparse 默认值和服务端运行时默认值均引用以下常量，
 # 确保两端参数一致。以下常量是本组参数的**唯一来源**：代码 / 测试 /
 # 文档 / 规则一律引用常量名，禁止抄写数值（抄写必随调参漂移）。
 
-# TTS 语速偏好（文本闸判定窗中心，1.0 = 与原声等速，<1 偏慢、>1 偏快）。
+# TTS 语速偏好（ρ_listen 判定窗中心，1.0 = 与原声等速，<1 偏慢、>1 偏快）。
 # 窗宽（容忍带 SLOW/FAST）是服务端内部参数（服务端/config.py 的
 # TTS_MAX_AUDIO_SLOWDOWN_PCT / TTS_MAX_AUDIO_SPEEDUP_PCT），
 # 客户端只暴露本偏好参数（--tts-speech-rate-preference）。
 TTS_SPEECH_RATE_PREFERENCE_DEFAULT = 1.0
-# TTS 时长感知翻译：每个句子的最大时长调整重试次数（LLM 重新调整翻译的次数）
+# TTS 时长感知翻译：每个片段至少保留的合格候选音频数量
+TTS_AWARE_MIN_CANDIDATE_COUNT = 3
+# TTS 时长感知翻译：重译预算上限（通用模型单请求定向重译每次计 1，
+# 00 原则 31 禁多路并发；池游走预算独立、不占本预算）——耗尽仍出窗
+# 走冻结兜底
 TTS_AWARE_MAX_DURATION_RETRIES = 10
+# TTS 时长感知翻译：放宽模式触发阈值——连续无有效产出的定向重译次数
+# （00 原则 37「LLM 没办法」信号②）。2026-11-09 拍板，依据 = 1 次抖动 /
+# 2 次可疑 / 3 次实证；`TTS_AWARE_MAX_DURATION_RETRIES` 是止损上限（buffer），
+# 不是放宽前置条件——达到本阈值即进入放宽重译轮，不再烧剩余重译预算。
+TTS_AWARE_RELAXED_TRIGGER_RETRIES = 3
 
 # ── 最终音频响度（客户端与服务端共享的默认值） ──────────────
 # final.mp3 整体响度目标（LUFS，EBU R128 / ATSC A/85 广播电视响度标准，
