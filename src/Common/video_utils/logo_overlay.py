@@ -8,8 +8,10 @@
 
 选角检测：四时点（时长 12/38/64/88%）抽 480 宽帧堆叠，逐像素时序 std < 4.0
 判静态、平均图梯度 > 18 判细节，静态 ∧ 细节 = 疑似水印/台标像素；四角区域
-（宽 30% × 高 24%，锚定各自角）占比 > 0.012 判占用，按优先级 [tr, bl, br, tl]
-选首个空角，全占回退 tr，检测异常回退 tr。
+（宽 30% × 高 24%，锚定各自角）占比 > 0.012 判占用。选角规则（对角优先，
+2026-11-14 拍板）：无占用选 tr（品牌默认位）；有占用按 score 从大到小遍历
+占用角、对角空闲即选定（如 tl 占用 → 对角 br）；对角全占回退优先级
+[tr, bl, br, tl] 首个空角；全占回退 tr，检测异常回退 tr。
 
 滤镜链（filter_complex，输入布局固定：0=主视频、1=水印 PNG，调用方用
 -loop 1 让 PNG 成为持续流）：[1:v] 缩放到位 → format=rgba → geq alpha
@@ -31,7 +33,8 @@ from pathlib import Path
 from Common.video_utils.probe import get_video_duration
 
 # ---- 选角检测参数（设计拍板 2026-11-14）----
-CORNER_PRIORITY = ["tr", "bl", "br", "tl"]     # tr 为品牌默认位，被占走对角 bl
+CORNER_PRIORITY = ["tr", "bl", "br", "tl"]     # tr 为品牌默认位/回退位
+DIAGONAL = {"tr": "bl", "bl": "tr", "tl": "br", "br": "tl"}   # 对角映射（对角优先避让）
 SAMPLE_FRACTIONS = (0.12, 0.38, 0.64, 0.88)    # 抽帧时点（占时长的比例）
 STATIC_STD_THRESHOLD = 4.0                     # 时序灰度 std < 4.0 视为静态像素
 DETAIL_GRAD_THRESHOLD = 18.0                   # 梯度幅值 > 18 视为细节像素
@@ -223,12 +226,14 @@ def _corner_scores(logo_mask) -> dict[str, float]:
 
 
 def detect_corner(video_path: str | Path) -> str:
-    """检测四角占用，按优先级 [tr, bl, br, tl] 选第一个空角；异常回退 tr。
+    """检测四角占用，按对角优先规则选角；全占/异常回退 tr。
 
     算法（设计拍板 2026-11-14）：四时点抽帧堆叠，逐像素时序 std < 4.0
     判静态；平均图梯度幅值 > 18 判细节；静态 ∧ 细节 = 疑似水印/台标像素。
-    角区占比 > 0.012 判占用。numpy/PIL 缺失时警告并回退 tr（检测是增强
-    能力，不阻断打标）。
+    角区占比 > 0.012 判占用。选角（对角优先）：无占用选 tr；有占用按
+    score 从大到小遍历占用角、对角空闲即选定；对角全占回退
+    [tr, bl, br, tl] 首个空角；四角均占回退 tr。numpy/PIL 缺失时警告并
+    回退 tr（检测是增强能力，不阻断打标）。
     """
     try:
         try:
@@ -253,6 +258,15 @@ def detect_corner(video_path: str | Path) -> str:
         print(f"  四角占用 score（4 位小数）: "
               f"tr={scores['tr']:.4f}  bl={scores['bl']:.4f}  "
               f"br={scores['br']:.4f}  tl={scores['tl']:.4f}")
+        occupied = {c: s for c, s in scores.items() if s > CORNER_OCCUPY_SCORE}
+        if not occupied:
+            print("  选定水印角: tr")
+            return "tr"
+        for corner, score in sorted(occupied.items(), key=lambda kv: kv[1], reverse=True):
+            diag = DIAGONAL[corner]
+            if scores[diag] <= CORNER_OCCUPY_SCORE:
+                print(f"  {corner} 占用({score:.4f}) → 对角 {diag}")
+                return diag
         for corner in CORNER_PRIORITY:
             if scores[corner] <= CORNER_OCCUPY_SCORE:
                 print(f"  选定水印角: {corner}")
