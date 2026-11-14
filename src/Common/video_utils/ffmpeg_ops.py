@@ -36,15 +36,56 @@ def mux_audio_into_video(
     original_video: Path,
     audio_path: Path,
     out_video: Path,
+    *,
+    logo_png: Path | None = None,
+    logo_height_ratio: float = 0.037,
+    logo_margin_top: float = 0.035,
+    logo_margin_right: float = 0.04,
 ):
-    """替换视频音轨：用 audio_path 的音频替换 original_video 的音轨，输出到 out_video。"""
+    """替换视频音轨：用 audio_path 的音频替换 original_video 的音轨，输出到 out_video。
+
+    传入 logo_png 时在视频右上角叠加品牌水印 logo：
+    - logo 高 = logo_height_ratio × 视频高（最小 24px），
+      上边距 = logo_margin_top × 视频高，右边距 = logo_margin_right × 视频宽
+    - 打标必须重编码视频流（-c:v copy 无法叠加滤镜）；
+      GPU 可用时用 h264_nvenc（p5 / cq 19），否则 libx264（medium / crf 18）
+    - 不传 logo_png（默认）时保持原 -c:v copy 直拷命令不变
+    - PNG 自带约 3% logo 高度的透明内边距，实际视觉边距略大于参数值
+    """
+    if logo_png is None:
+        cmd = [
+            "ffmpeg", "-y",
+            "-i", str(original_video),
+            "-i", str(audio_path),
+            "-c:v", "copy",
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-filter:a", "volume=2.5",
+            "-shortest",
+            str(out_video),
+        ]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        return
+
+    orig_w, orig_h = get_video_dimensions(original_video)
+    logo_h = max(24, round(orig_h * logo_height_ratio))
+    filter_complex = (
+        f"[2:v]scale=-2:{logo_h}[lg];"
+        f"[0:v][lg]overlay=main_w-overlay_w-trunc(main_w*{logo_margin_right}):trunc(main_h*{logo_margin_top})[v]"
+    )
+    if detect_gpu_available():
+        vcodec_args = ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19"]
+    else:
+        vcodec_args = ["-c:v", "libx264", "-preset", "medium", "-crf", "18"]
     cmd = [
         "ffmpeg", "-y",
         "-i", str(original_video),
         "-i", str(audio_path),
-        "-c:v", "copy",
-        "-map", "0:v:0",
+        "-i", str(logo_png),
+        "-filter_complex", filter_complex,
+        "-map", "[v]",
         "-map", "1:a:0",
+        *vcodec_args,
         "-filter:a", "volume=2.5",
         "-shortest",
         str(out_video),
