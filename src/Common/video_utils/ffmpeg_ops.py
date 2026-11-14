@@ -43,7 +43,7 @@ def mux_audio_into_video(
     out_video: Path,
     *,
     logo_png: Path | None = None,
-    logo_height_ratio: float = 0.037,
+    logo_height_ratio: float = 0.055,
     logo_corner: str = "auto",
     logo_hold: float = 60.0,
     logo_fade: float = 1.0,
