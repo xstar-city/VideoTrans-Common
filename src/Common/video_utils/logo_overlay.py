@@ -6,12 +6,16 @@
 - 翻译管线 mux 打标：Common.video_utils.ffmpeg_ops.mux_audio_into_video
 - 成片补打 CLI：Tools/burn_logo.py
 
+2026-11-20 拍板：默认位与回退优先级首位 tr→br——标题横幅类视频顶部语义占用
+但统计为空（任务 efd5148a6f01 实证四角全判空），常见 tl 台标对角即 br；
+对角优先机制不变。
+
 选角检测：四时点（时长 12/38/64/88%）抽 480 宽帧堆叠，逐像素时序 std < 4.0
 判静态、平均图梯度 > 18 判细节，静态 ∧ 细节 = 疑似水印/台标像素；四角区域
 （宽 30% × 高 24%，锚定各自角）占比 > 0.012 判占用。选角规则（对角优先，
-2026-11-14 拍板）：无占用选 tr（品牌默认位）；有占用按 score 从大到小遍历
+2026-11-20 拍板）：无占用选 br（品牌默认位）；有占用按 score 从大到小遍历
 占用角、对角空闲即选定（如 tl 占用 → 对角 br）；对角全占回退优先级
-[tr, bl, br, tl] 首个空角；全占回退 tr，检测异常回退 tr。
+[br, bl, tr, tl] 首个空角；全占回退 br，检测异常回退 br。
 
 滤镜链（filter_complex，输入布局固定：0=主视频、1=水印 PNG，调用方用
 -loop 1 让 PNG 成为持续流）：[1:v] 缩放到位 → format=rgba → geq alpha
@@ -19,7 +23,7 @@
 → pop 时接逐帧表达式缩放（弹出动画）→ [0:v] overlay 指定角（eval=frame
 让 overlay_w/overlay_h 逐帧跟随弹出缩放）。
 
-依赖：numpy/PIL 仅检测需要，缺失时警告并回退 tr；ffmpeg/ffprobe 在 PATH。
+依赖：numpy/PIL 仅检测需要，缺失时警告并回退 br；ffmpeg/ffprobe 在 PATH。
 """
 
 from __future__ import annotations
@@ -32,8 +36,8 @@ from pathlib import Path
 
 from Common.video_utils.probe import get_video_duration
 
-# ---- 选角检测参数（设计拍板 2026-11-14）----
-CORNER_PRIORITY = ["tr", "bl", "br", "tl"]     # tr 为品牌默认位/回退位
+# ---- 选角检测参数（设计拍板 2026-11-14，默认位/优先级 2026-11-20 拍板）----
+CORNER_PRIORITY = ["br", "bl", "tr", "tl"]     # br 为品牌默认位/回退位
 DIAGONAL = {"tr": "bl", "bl": "tr", "tl": "br", "br": "tl"}   # 对角映射（对角优先避让）
 SAMPLE_FRACTIONS = (0.12, 0.38, 0.64, 0.88)    # 抽帧时点（占时长的比例）
 STATIC_STD_THRESHOLD = 4.0                     # 时序灰度 std < 4.0 视为静态像素
@@ -166,7 +170,7 @@ def resolve_out_path(video: str | Path, suffix: str) -> Path:
 
 
 # ============================================================
-# 四角占用检测（依赖 numpy/PIL，缺失时回退 tr）
+# 四角占用检测（依赖 numpy/PIL，缺失时回退 br）
 # ============================================================
 
 def _extract_probe_frames(video: Path, duration: float) -> list:
@@ -225,24 +229,20 @@ def _corner_scores(logo_mask) -> dict[str, float]:
     return {name: float(np.asarray(region).mean()) for name, region in regions.items()}
 
 
-def detect_corner(video_path: str | Path) -> str:
-    """检测四角占用，按对角优先规则选角；全占/异常回退 tr。
+def compute_corner_scores(video_path: str | Path) -> dict[str, float] | None:
+    """四角占用统计 score 计算：抽帧→时序静态 ∧ 梯度细节→logo_mask→四角占比。
 
-    算法（设计拍板 2026-11-14）：四时点抽帧堆叠，逐像素时序 std < 4.0
-    判静态；平均图梯度幅值 > 18 判细节；静态 ∧ 细节 = 疑似水印/台标像素。
-    角区占比 > 0.012 判占用。选角（对角优先）：无占用选 tr；有占用按
-    score 从大到小遍历占用角、对角空闲即选定；对角全占回退
-    [tr, bl, br, tl] 首个空角；四角均占回退 tr。numpy/PIL 缺失时警告并
-    回退 tr（检测是增强能力，不阻断打标）。
+    原检测逻辑（2026-11-14 拍板）照搬：四时点（时长 12/38/64/88%）抽 480 宽
+    灰度帧堆叠，逐像素时序 std < 4.0 判静态，平均图梯度幅值 > 18 判细节，
+    静态 ∧ 细节 = 疑似水印/台标像素；角区（宽 30% × 高 24%，锚定各自角）
+    内像素占比即该角 score。任何一步异常（依赖缺失/ffmpeg 失败/视频不可读
+    等）打印警告（含异常详情）后返回 None、不抛出——检测是增强能力，
+    调用方按各自口径回退。
     """
     try:
-        try:
-            import numpy as np
-            from PIL import Image  # noqa: F401（确保依赖在检测开始前就位）
-        except ImportError as exc:
-            print(f"  [警告] 缺少依赖库（{exc.name}），四角占用检测不可用，回退品牌默认位 tr；"
-                  f"请在 videotrans conda 环境中运行")
-            return "tr"
+        import numpy as np
+        from PIL import Image  # noqa: F401（确保依赖在检测开始前就位）
+
         video = Path(video_path)
         duration = get_video_duration(video)
         frames = _extract_probe_frames(video, duration)
@@ -254,25 +254,68 @@ def detect_corner(video_path: str | Path) -> str:
         grad = np.sqrt(gx * gx + gy * gy)              # 梯度幅值
         detail = grad > DETAIL_GRAD_THRESHOLD
         logo_mask = static & detail
-        scores = _corner_scores(logo_mask)
-        print(f"  四角占用 score（4 位小数）: "
-              f"tr={scores['tr']:.4f}  bl={scores['bl']:.4f}  "
-              f"br={scores['br']:.4f}  tl={scores['tl']:.4f}")
-        occupied = {c: s for c, s in scores.items() if s > CORNER_OCCUPY_SCORE}
-        if not occupied:
-            print("  选定水印角: tr")
-            return "tr"
-        for corner, score in sorted(occupied.items(), key=lambda kv: kv[1], reverse=True):
-            diag = DIAGONAL[corner]
-            if scores[diag] <= CORNER_OCCUPY_SCORE:
-                print(f"  {corner} 占用({score:.4f}) → 对角 {diag}")
-                return diag
-        for corner in CORNER_PRIORITY:
-            if scores[corner] <= CORNER_OCCUPY_SCORE:
-                print(f"  选定水印角: {corner}")
-                return corner
-        print(f"  [提示] 四角均疑似占用（score > {CORNER_OCCUPY_SCORE}），使用品牌默认位 tr")
-        return "tr"
+        return _corner_scores(logo_mask)
     except Exception as exc:
-        print(f"  [警告] 四角检测失败（{exc}），回退品牌默认位 tr")
-        return "tr"
+        print(f"  [警告] 四角占用 score 计算失败（{exc}）")
+        return None
+
+
+def pick_corner_from_scores(scores: dict[str, float]) -> str:
+    """从四角 score 纯函数选角（无副作用，视觉选角模块可复用）。
+
+    规则（对角优先，默认位 2026-11-20 拍板）：无占用选 br（品牌默认位）；
+    有占用按 score 从大到小遍历占用角、对角空闲即选定；对角全占按
+    CORNER_PRIORITY 首个空角；四角全占回退 br。空角判定：
+    score <= CORNER_OCCUPY_SCORE。
+    """
+    occupied = {c: s for c, s in scores.items() if s > CORNER_OCCUPY_SCORE}
+    if not occupied:
+        return "br"
+    for corner, _score in sorted(occupied.items(), key=lambda kv: kv[1], reverse=True):
+        diag = DIAGONAL[corner]
+        if scores[diag] <= CORNER_OCCUPY_SCORE:
+            return diag
+    for corner in CORNER_PRIORITY:
+        if scores[corner] <= CORNER_OCCUPY_SCORE:
+            return corner
+    return "br"
+
+
+def detect_corner(video_path: str | Path) -> str:
+    """检测四角占用，按对角优先规则选角；全占/异常回退 br。
+
+    算法（设计拍板 2026-11-14，默认位/优先级 2026-11-20 拍板）：四时点抽帧
+    堆叠，逐像素时序 std < 4.0 判静态；平均图梯度幅值 > 18 判细节；静态 ∧
+    细节 = 疑似水印/台标像素。角区占比 > 0.012 判占用。选角（对角优先）：
+    无占用选 br；有占用按 score 从大到小遍历占用角、对角空闲即选定；对角
+    全占回退 [br, bl, tr, tl] 首个空角；四角均占回退 br。numpy/PIL 缺失时
+    警告并回退 br（检测是增强能力，不阻断打标）。
+    """
+    try:
+        import numpy as np  # noqa: F401（确保依赖在检测开始前就位）
+        from PIL import Image  # noqa: F401（确保依赖在检测开始前就位）
+    except ImportError as exc:
+        print(f"  [警告] 缺少依赖库（{exc.name}），四角占用检测不可用，回退品牌默认位 br；"
+              f"请在 videotrans conda 环境中运行")
+        return "br"
+    scores = compute_corner_scores(video_path)
+    if scores is None:
+        print("  [警告] 四角检测失败，回退品牌默认位 br")
+        return "br"
+    print(f"  四角占用 score（4 位小数）: "
+          f"tr={scores['tr']:.4f}  bl={scores['bl']:.4f}  "
+          f"br={scores['br']:.4f}  tl={scores['tl']:.4f}")
+    corner = pick_corner_from_scores(scores)
+    occupied = {c: s for c, s in scores.items() if s > CORNER_OCCUPY_SCORE}
+    if occupied:
+        # 复原命中路径的日志（与 pick_corner_from_scores 同一判定，仅作诊断输出）
+        diag_hit = next((c for c, s in sorted(occupied.items(), key=lambda kv: kv[1], reverse=True)
+                         if scores[DIAGONAL[c]] <= CORNER_OCCUPY_SCORE), None)
+        if diag_hit is not None:
+            print(f"  {diag_hit} 占用({occupied[diag_hit]:.4f}) → 对角 {corner}")
+            return corner
+        if not any(scores[c] <= CORNER_OCCUPY_SCORE for c in CORNER_PRIORITY):
+            print(f"  [提示] 四角均疑似占用（score > {CORNER_OCCUPY_SCORE}），使用品牌默认位 {corner}")
+            return corner
+    print(f"  选定水印角: {corner}")
+    return corner
