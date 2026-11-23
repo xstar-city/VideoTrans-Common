@@ -102,6 +102,11 @@ TTS_AWARE_MIN_CANDIDATE_COUNT = 3
 # 00 原则 31 禁多路并发；池游走预算独立、不占本预算）——耗尽仍出窗
 # 走冻结兜底
 TTS_AWARE_MAX_DURATION_RETRIES = 10
+# TTS 时长感知翻译：放宽模式触发阈值——连续无有效产出的定向重译次数
+# （00 原则 37「LLM 没办法」信号②）。2026-11-09 拍板，依据 = 1 次抖动 /
+# 2 次可疑 / 3 次实证；`TTS_AWARE_MAX_DURATION_RETRIES` 是止损上限（buffer），
+# 不是放宽前置条件——达到本阈值即进入放宽重译轮，不再烧剩余重译预算。
+TTS_AWARE_RELAXED_TRIGGER_RETRIES = 3
 
 # ── 最终音频响度（客户端与服务端共享的默认值） ──────────────
 # final.mp3 整体响度目标（LUFS，EBU R128 / ATSC A/85 广播电视响度标准，
