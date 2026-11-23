@@ -83,25 +83,23 @@ FULL_TRANSLATION_SRT_FILENAME = 'full_translation.srt'
 # 存放于 segments/ 根目录，每次 edit_rerun 会话追加一行
 EDIT_RERUN_LOG_FILENAME = 'edit_rerun_log.jsonl'
 
-# TTS 目标采样率（Hz），客户端 ffmpeg 提取音频和服务端混音均使用此值
-TTS_TARGET_SAMPLE_RATE = 48000
-
 # ── TTS 时长感知翻译参数（客户端与服务端共享的默认值） ──────
 # 客户端 argparse 默认值和服务端运行时默认值均引用以下常量，
 # 确保两端参数一致。以下常量是本组参数的**唯一来源**：代码 / 测试 /
 # 文档 / 规则一律引用常量名，禁止抄写数值（抄写必随调参漂移）。
 
-# TTS 语速偏好（ρ_listen 判定窗中心，1.0 = 与原声等速，<1 偏慢、>1 偏快）。
+# TTS 语速偏好（文本闸判定窗中心，1.0 = 与原声等速，<1 偏慢、>1 偏快）。
 # 窗宽（容忍带 SLOW/FAST）是服务端内部参数（服务端/config.py 的
 # TTS_MAX_AUDIO_SLOWDOWN_PCT / TTS_MAX_AUDIO_SPEEDUP_PCT），
 # 客户端只暴露本偏好参数（--tts-speech-rate-preference）。
 TTS_SPEECH_RATE_PREFERENCE_DEFAULT = 1.0
-# TTS 时长感知翻译：每个片段至少保留的合格候选音频数量
-TTS_AWARE_MIN_CANDIDATE_COUNT = 3
 # TTS 时长感知翻译：重译预算上限（通用模型单请求定向重译每次计 1，
 # 00 原则 31 禁多路并发；池游走预算独立、不占本预算）——耗尽仍出窗
 # 走冻结兜底
 TTS_AWARE_MAX_DURATION_RETRIES = 10
+# TTS 时长感知翻译：收集阶段凑满目标——哑火/质量筛选存活的候选条数（供阶段 3 ASR 选优）。
+# 客户端 CLI --tts-aware-min-candidate-count 可调（1-10）。
+TTS_AWARE_MIN_CANDIDATE_COUNT = 3
 # TTS 时长感知翻译：放宽模式触发阈值——连续无有效产出的定向重译次数
 # （00 原则 37「LLM 没办法」信号②）。2026-11-09 拍板，依据 = 1 次抖动 /
 # 2 次可疑 / 3 次实证；`TTS_AWARE_MAX_DURATION_RETRIES` 是止损上限（buffer），
