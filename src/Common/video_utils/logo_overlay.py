@@ -15,7 +15,7 @@
 （宽 30% × 高 24%，锚定各自角）占比 > 0.012 判占用。选角规则（对角优先，
 2026-11-20 拍板）：无占用选 br（品牌默认位）；有占用按 score 从大到小遍历
 占用角、对角空闲即选定（如 tl 占用 → 对角 br）；对角全占回退优先级
-[br, bl, tr, tl] 首个空角；全占回退 br，检测异常回退 br。
+[br, bl, tr, tl] 首个空角；四角全占回退占用最低角（最空角），检测异常回退 br。
 
 滤镜链（filter_complex，输入布局固定：0=主视频、1=水印 PNG，调用方用
 -loop 1 让 PNG 成为持续流）：[1:v] 缩放到位 → format=rgba → geq alpha
@@ -265,7 +265,7 @@ def pick_corner_from_scores(scores: dict[str, float]) -> str:
 
     规则（对角优先，默认位 2026-11-20 拍板）：无占用选 br（品牌默认位）；
     有占用按 score 从大到小遍历占用角、对角空闲即选定；对角全占按
-    CORNER_PRIORITY 首个空角；四角全占回退 br。空角判定：
+    CORNER_PRIORITY 首个空角；四角全占回退占用最低角（最空角）。空角判定：
     score <= CORNER_OCCUPY_SCORE。
     """
     occupied = {c: s for c, s in scores.items() if s > CORNER_OCCUPY_SCORE}
@@ -278,17 +278,17 @@ def pick_corner_from_scores(scores: dict[str, float]) -> str:
     for corner in CORNER_PRIORITY:
         if scores[corner] <= CORNER_OCCUPY_SCORE:
             return corner
-    return "br"
+    return min(scores, key=scores.get)
 
 
 def detect_corner(video_path: str | Path) -> str:
-    """检测四角占用，按对角优先规则选角；全占/异常回退 br。
+    """检测四角占用，按对角优先规则选角；四角全占回退最空角，异常回退 br。
 
     算法（设计拍板 2026-11-14，默认位/优先级 2026-11-20 拍板）：四时点抽帧
     堆叠，逐像素时序 std < 4.0 判静态；平均图梯度幅值 > 18 判细节；静态 ∧
     细节 = 疑似水印/台标像素。角区占比 > 0.012 判占用。选角（对角优先）：
     无占用选 br；有占用按 score 从大到小遍历占用角、对角空闲即选定；对角
-    全占回退 [br, bl, tr, tl] 首个空角；四角均占回退 br。numpy/PIL 缺失时
+    全占回退 [br, bl, tr, tl] 首个空角；四角均占回退占用最低角（最空角）。numpy/PIL 缺失时
     警告并回退 br（检测是增强能力，不阻断打标）。
     """
     try:
@@ -315,7 +315,7 @@ def detect_corner(video_path: str | Path) -> str:
             print(f"  {diag_hit} 占用({occupied[diag_hit]:.4f}) → 对角 {corner}")
             return corner
         if not any(scores[c] <= CORNER_OCCUPY_SCORE for c in CORNER_PRIORITY):
-            print(f"  [提示] 四角均疑似占用（score > {CORNER_OCCUPY_SCORE}），使用品牌默认位 {corner}")
+            print(f"  [提示] 四角均疑似占用（score > {CORNER_OCCUPY_SCORE}），使用占用最低角（最空角）{corner}")
             return corner
     print(f"  选定水印角: {corner}")
     return corner

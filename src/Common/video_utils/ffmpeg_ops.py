@@ -55,7 +55,7 @@ def mux_audio_into_video(
     传入 logo_png 时叠加品牌水印（共享实现在 Common.video_utils.logo_overlay，
     与 Tools/burn_logo.py 同源），默认行为 = 智能避让选角 + 60s 循环 + 弹出动画：
     - logo_corner="auto"（默认）先做四角占用检测自动选角（无占用选 br 品牌默认位；
-      占用角优先放其对角，对角全占按 br>bl>tr>tl 选空角；全占/异常回退 br，
+      占用角优先放其对角，对角全占按 br>bl>tr>tl 选空角；四角全占回退占用最低角（最空角）、异常回退 br，
       检测打印四角 score）；也可指定 tr/bl/br/tl
     - 循环周期 = logo_hold + 2*logo_fade + logo_rest（默认 60+2*1+2=64 秒）：
       每周期起点弹出 0.4s（30%→117.5%→100% 过冲回落）→ 常亮 60s → 淡出 1s
