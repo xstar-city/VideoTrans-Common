@@ -83,6 +83,33 @@ FULL_TRANSLATION_SRT_FILENAME = 'full_translation.srt'
 # 存放于 segments/ 根目录，每次 edit_rerun 会话追加一行
 EDIT_RERUN_LOG_FILENAME = 'edit_rerun_log.jsonl'
 
+# ── 译制字幕窗口对齐算法（宪法：服务端/SRT/译制字幕窗口对齐算法/00-总览.md） ──
+# 把翻译句按时间分配进烧录字幕窗口，产出渲染就绪 SRT + 对账明细。
+# 以下命名常量与参数两端共享；参数数值唯一来源 = 本文件，子文档只登记语义。
+
+# 渲染就绪 SRT（每语言一份，落在 segments/{lang}/ 下）
+RENDER_READY_SRT_FILENAME = 'render_ready.srt'
+# 对账明细 JSON（与渲染就绪 SRT 同目录）
+RENDER_READY_ALIGN_FILENAME = 'render_ready_align.json'
+
+# 字幕服务 analyze 产物目录与 OCR 源 SRT 文件名。
+# 命名族来源 = 服务端 subtitle_stage.py 的 analyze 落盘产物
+# （segments/subtitle/ 下 source.srt / subtitle-style-meta.json / subtitle-plan.json），
+# 本算法只读消费，不改写；subtitle_stage 自身常量不动。
+SUBTITLE_DIRNAME = 'subtitle'
+SUBTITLE_SOURCE_SRT_FILENAME = 'source.srt'
+
+# 拆句参数（起步值，均待真实片源标定；数值唯一来源 = 本文件）
+# 舒适容量：显示单位数超过即触发词边界强拆（T1 容量触发）
+RENDER_READY_SPLIT_COMFORT_CAPACITY_LATIN_WORDS = 10  # 待真实片源标定
+RENDER_READY_SPLIT_COMFORT_CAPACITY_CJK_CHARS = 20  # 待真实片源标定
+# 最小片长守卫：过短的拆片并入时间相邻片，防单词闪烁
+RENDER_READY_SPLIT_MIN_FRAGMENT_LATIN_WORDS = 2  # 待真实片源标定
+RENDER_READY_SPLIT_MIN_FRAGMENT_DISPLAY_UNITS = 4  # 待真实片源标定
+# 错位容忍：子句时长减落窗时长超过此值即触发词边界强拆（T2 错位触发），
+# 兼作错位诊断宽口径告警阈值
+RENDER_READY_SPLIT_MISALIGN_TOLERANCE_SECONDS = 1.0  # 待真实片源标定
+
 # ── TTS 时长感知翻译参数（客户端与服务端共享的默认值） ──────
 # 客户端 argparse 默认值和服务端运行时默认值均引用以下常量，
 # 确保两端参数一致。以下常量是本组参数的**唯一来源**：代码 / 测试 /
