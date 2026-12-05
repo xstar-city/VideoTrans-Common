@@ -116,8 +116,7 @@ RENDER_READY_SPLIT_MISALIGN_TOLERANCE_SECONDS = 1.0  # 待真实片源标定
 # 文档 / 规则一律引用常量名，禁止抄写数值（抄写必随调参漂移）。
 
 # TTS 语速偏好（文本闸判定窗中心，1.0 = 与原声等速，<1 偏慢、>1 偏快）。
-# 窗宽（容忍带 SLOW/FAST）是服务端内部参数（服务端/config.py 的
-# TTS_MAX_AUDIO_SLOWDOWN_PCT / TTS_MAX_AUDIO_SPEEDUP_PCT），
+# 判定窗宽（容忍带）是服务端内部参数，不在本仓公开、不可从客户端调整；
 # 客户端只暴露本偏好参数（--tts-speech-rate-preference）。
 TTS_SPEECH_RATE_PREFERENCE_DEFAULT = 1.0
 # TTS 时长感知翻译：重译预算上限（通用模型单请求定向重译每次计 1，
