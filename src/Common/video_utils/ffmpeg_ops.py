@@ -8,7 +8,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from Common.video_utils.logo_overlay import build_logo_filter_chain, detect_corner
+from Common.video_utils.logo_overlay import build_logo_filter_chain, detect_corner, resolve_logo_height
 from Common.video_utils.probe import (
     detect_gpu_available,
     get_video_dimensions,
@@ -54,14 +54,15 @@ def mux_audio_into_video(
 
     传入 logo_png 时叠加品牌水印（共享实现在 Common.video_utils.logo_overlay，
     与 Tools/burn_logo.py 同源），默认行为 = 智能避让选角 + 60s 循环 + 弹出动画：
-    - logo_corner="auto"（默认）先做四角占用检测自动选角（无占用选 br 品牌默认位；
-      占用角优先放其对角，对角全占按 br>bl>tr>tl 选空角；四角全占回退占用最低角（最空角）、异常回退 br，
+    - logo_corner="auto"（默认）先做四角占用检测自动选角（无占用选 tr 品牌默认位；
+      占用角优先放其对角，对角全占按 tr>br>bl>tl 选空角；四角全占回退占用最低角（最空角）、异常回退 tr，
       检测打印四角 score）；也可指定 tr/bl/br/tl
     - 循环周期 = logo_hold + 2*logo_fade + logo_rest（默认 60+2*1+2=64 秒）：
       每周期起点弹出 0.4s（30%→117.5%→100% 过冲回落）→ 常亮 60s → 淡出 1s
       → 熄灭 2s → 淡入 1s；logo_pop=False 关弹出动画；
       logo_hold 取超大值（如 999999）即整片常亮旧行为
-    - logo 高 = logo_height_ratio × 视频高（最小 24px）；PNG 自带约 3% logo
+    - logo 高 = logo_height_ratio × 视频高（最小 24px）；折算宽超视频宽 25% 时等比
+      缩小封顶（resolve_logo_height 全场景生效）；PNG 自带约 3% logo
       高度的透明内边距，实际视觉边距略大
     - 打标必须重编码视频流（-c:v copy 无法叠加滤镜）；
       GPU 可用时用 h264_nvenc（p5 / cq 19），否则 libx264（medium / crf 18）
@@ -84,7 +85,7 @@ def mux_audio_into_video(
 
     orig_w, orig_h = get_video_dimensions(original_video)
     duration = get_video_duration(original_video)
-    logo_h = max(24, round(orig_h * logo_height_ratio))
+    logo_h = resolve_logo_height(logo_png, orig_w, orig_h, logo_height_ratio, 24)
     if logo_corner == "auto":
         logo_corner = detect_corner(original_video)
     filter_complex = build_logo_filter_chain(

@@ -6,16 +6,15 @@
 - 翻译管线 mux 打标：Common.video_utils.ffmpeg_ops.mux_audio_into_video
 - 成片补打 CLI：Tools/burn_logo.py
 
-2026-11-20 拍板：默认位与回退优先级首位 tr→br——标题横幅类视频顶部语义占用
-但统计为空（任务 efd5148a6f01 实证四角全判空），常见 tl 台标对角即 br；
-对角优先机制不变。
+默认位 tr（2026-12-08 拍板，品牌水印默认打右上角；对角优先与全占回退机制
+不变，对角全占回退优先级首位随默认位取 tr）。
 
 选角检测：四时点（时长 12/38/64/88%）抽 480 宽帧堆叠，逐像素时序 std < 4.0
 判静态、平均图梯度 > 18 判细节，静态 ∧ 细节 = 疑似水印/台标像素；四角区域
 （宽 30% × 高 24%，锚定各自角）占比 > 0.012 判占用。选角规则（对角优先，
-2026-11-20 拍板）：无占用选 br（品牌默认位）；有占用按 score 从大到小遍历
+默认位 2026-12-08 拍板）：无占用选 tr（品牌默认位）；有占用按 score 从大到小遍历
 占用角、对角空闲即选定（如 tl 占用 → 对角 br）；对角全占回退优先级
-[br, bl, tr, tl] 首个空角；四角全占回退占用最低角（最空角），检测异常回退 br。
+[tr, br, bl, tl] 首个空角；四角全占回退占用最低角（最空角），检测异常回退 tr。
 
 滤镜链（filter_complex，输入布局固定：0=主视频、1=水印 PNG，调用方用
 -loop 1 让 PNG 成为持续流）：[1:v] 缩放到位 → format=rgba → geq alpha
@@ -23,7 +22,9 @@
 → pop 时接逐帧表达式缩放（弹出动画）→ [0:v] overlay 指定角（eval=frame
 让 overlay_w/overlay_h 逐帧跟随弹出缩放）。
 
-依赖：numpy/PIL 仅检测需要，缺失时警告并回退 br；ffmpeg/ffprobe 在 PATH。
+依赖：numpy/PIL 仅检测需要，缺失时警告并回退 tr；ffmpeg/ffprobe 在 PATH。
+logo 尺寸：高度默认 5.5% 视频高（最小 24px），宽度上限 25% 视频宽（超宽
+等比缩小封顶，resolve_logo_height 全场景生效；PNG 头解析不依赖 PIL）。
 """
 
 from __future__ import annotations
@@ -36,8 +37,8 @@ from pathlib import Path
 
 from Common.video_utils.probe import get_video_duration
 
-# ---- 选角检测参数（设计拍板 2026-11-14，默认位/优先级 2026-11-20 拍板）----
-CORNER_PRIORITY = ["br", "bl", "tr", "tl"]     # br 为品牌默认位/回退位
+# ---- 选角检测参数（设计拍板 2026-11-14，默认位 2026-12-08 拍板）----
+CORNER_PRIORITY = ["tr", "br", "bl", "tl"]     # tr 为品牌默认位/回退位（2026-12-08 拍板）
 DIAGONAL = {"tr": "bl", "bl": "tr", "tl": "br", "br": "tl"}   # 对角映射（对角优先避让）
 SAMPLE_FRACTIONS = (0.12, 0.38, 0.64, 0.88)    # 抽帧时点（占时长的比例）
 STATIC_STD_THRESHOLD = 4.0                     # 时序灰度 std < 4.0 视为静态像素
@@ -45,6 +46,9 @@ DETAIL_GRAD_THRESHOLD = 18.0                   # 梯度幅值 > 18 视为细节�
 CORNER_OCCUPY_SCORE = 0.012                    # 角区 logo_mask 占比 > 0.012 判占用
 CORNER_REGION_W = 0.30                         # 角区宽 = 30% 视频宽
 CORNER_REGION_H = 0.24                         # 角区高 = 24% 视频高
+
+# ---- logo 尺寸上限（2026-12-08 拍板：宽超视频宽 1/4 等比封顶，全场景生效）----
+MAX_WIDTH_RATIO = 0.25                         # logo 宽度上限 = 25% 视频宽
 
 # ---- overlay 位置参数（两处消费方同规格）----
 MARGIN_X = 0.04                                # 水平边距（靠右或靠左）= 4% 视频宽（trunc）
@@ -169,8 +173,50 @@ def resolve_out_path(video: str | Path, suffix: str) -> Path:
     return out
 
 
+def read_png_dimensions(logo_path: str | Path) -> tuple[int, int]:
+    """读 PNG IHDR 头取像素宽高（只读前 24 字节，不依赖 PIL——打标路径无 PIL 也可用）。
+
+    非 PNG 或文件不可读抛 OSError/ValueError，调用方自行决定降级方式。
+    """
+    import struct
+    path = Path(logo_path)
+    with path.open("rb") as f:
+        header = f.read(24)
+    if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        raise ValueError(f"非标准 PNG 文件: {path}")
+    width, height = struct.unpack(">II", header[16:24])
+    return width, height
+
+
+def resolve_logo_height(logo_path: str | Path, video_w: int, video_h: int,
+                        height_ratio: float = 0.055, min_size: int = 24) -> int:
+    """按高度比例算 logo 高，再按宽度上限（MAX_WIDTH_RATIO × 视频宽）等比封顶。
+
+    高度口径（现行不变）：max(min_size, round(video_h × height_ratio))。
+    宽度上限（2026-12-08 拍板，全场景生效）：按 PNG 纵横比折算 logo 宽，
+    超过 video_w × MAX_WIDTH_RATIO 时把 logo 高等比缩小到封顶值（int 截断
+    保证缩放前宽度不超上限；scale=-2 偶数取整残差 ≤1px，仅在上限恰为奇数
+    的取整平局下理论上浮 +1px）。
+    封顶值为绝对上限——封顶后高度允许低于 min_size。PNG 头不可读时打警告
+    返回未封顶高度（封顶是增强计算，不阻断打标）。
+    """
+    logo_h = max(min_size, round(video_h * height_ratio))
+    try:
+        png_w, png_h = read_png_dimensions(logo_path)
+    except (OSError, ValueError) as exc:
+        print(f"  [警告] logo PNG 尺寸不可读（{exc}），宽度上限封顶跳过")
+        return logo_h
+    cap_h = int(video_w * MAX_WIDTH_RATIO * png_h / png_w)
+    if cap_h < 1:
+        cap_h = 1
+    if logo_h > cap_h:
+        print(f"  logo 高 {logo_h}px 折算宽超视频宽 {MAX_WIDTH_RATIO:.0%} 上限，等比缩小到 {cap_h}px")
+        logo_h = cap_h
+    return logo_h
+
+
 # ============================================================
-# 四角占用检测（依赖 numpy/PIL，缺失时回退 br）
+# 四角占用检测（依赖 numpy/PIL，缺失时回退 tr）
 # ============================================================
 
 def _extract_probe_frames(video: Path, duration: float) -> list:
@@ -263,14 +309,14 @@ def compute_corner_scores(video_path: str | Path) -> dict[str, float] | None:
 def pick_corner_from_scores(scores: dict[str, float]) -> str:
     """从四角 score 纯函数选角（无副作用，视觉选角模块可复用）。
 
-    规则（对角优先，默认位 2026-11-20 拍板）：无占用选 br（品牌默认位）；
+    规则（对角优先，默认位 2026-12-08 拍板）：无占用选 tr（品牌默认位，2026-12-08 拍板）；
     有占用按 score 从大到小遍历占用角、对角空闲即选定；对角全占按
     CORNER_PRIORITY 首个空角；四角全占回退占用最低角（最空角）。空角判定：
     score <= CORNER_OCCUPY_SCORE。
     """
     occupied = {c: s for c, s in scores.items() if s > CORNER_OCCUPY_SCORE}
     if not occupied:
-        return "br"
+        return "tr"
     for corner, _score in sorted(occupied.items(), key=lambda kv: kv[1], reverse=True):
         diag = DIAGONAL[corner]
         if scores[diag] <= CORNER_OCCUPY_SCORE:
@@ -282,26 +328,26 @@ def pick_corner_from_scores(scores: dict[str, float]) -> str:
 
 
 def detect_corner(video_path: str | Path) -> str:
-    """检测四角占用，按对角优先规则选角；四角全占回退最空角，异常回退 br。
+    """检测四角占用，按对角优先规则选角；四角全占回退最空角，异常回退 tr。
 
-    算法（设计拍板 2026-11-14，默认位/优先级 2026-11-20 拍板）：四时点抽帧
+    算法（设计拍板 2026-11-14，默认位/优先级 2026-12-08 拍板）：四时点抽帧
     堆叠，逐像素时序 std < 4.0 判静态；平均图梯度幅值 > 18 判细节；静态 ∧
     细节 = 疑似水印/台标像素。角区占比 > 0.012 判占用。选角（对角优先）：
-    无占用选 br；有占用按 score 从大到小遍历占用角、对角空闲即选定；对角
-    全占回退 [br, bl, tr, tl] 首个空角；四角均占回退占用最低角（最空角）。numpy/PIL 缺失时
-    警告并回退 br（检测是增强能力，不阻断打标）。
+    无占用选 tr；有占用按 score 从大到小遍历占用角、对角空闲即选定；对角
+    全占回退 [tr, br, bl, tl] 首个空角；四角均占回退占用最低角（最空角）。numpy/PIL 缺失时
+    警告并回退 tr（检测是增强能力，不阻断打标）。
     """
     try:
         import numpy as np  # noqa: F401（确保依赖在检测开始前就位）
         from PIL import Image  # noqa: F401（确保依赖在检测开始前就位）
     except ImportError as exc:
-        print(f"  [警告] 缺少依赖库（{exc.name}），四角占用检测不可用，回退品牌默认位 br；"
+        print(f"  [警告] 缺少依赖库（{exc.name}），四角占用检测不可用，回退品牌默认位 tr；"
               f"请在 videotrans conda 环境中运行")
-        return "br"
+        return "tr"
     scores = compute_corner_scores(video_path)
     if scores is None:
-        print("  [警告] 四角检测失败，回退品牌默认位 br")
-        return "br"
+        print("  [警告] 四角检测失败，回退品牌默认位 tr")
+        return "tr"
     print(f"  四角占用 score（4 位小数）: "
           f"tr={scores['tr']:.4f}  bl={scores['bl']:.4f}  "
           f"br={scores['br']:.4f}  tl={scores['tl']:.4f}")
