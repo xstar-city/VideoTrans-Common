@@ -11,6 +11,7 @@ from pathlib import Path
 from Common.video_utils.logo_overlay import build_logo_filter_chain, detect_corner, resolve_logo_height
 from Common.video_utils.probe import (
     detect_gpu_available,
+    detect_nvenc_encoder,
     get_video_dimensions,
     get_video_duration,
 )
@@ -65,7 +66,8 @@ def mux_audio_into_video(
       缩小封顶（resolve_logo_height 全场景生效）；PNG 自带约 3% logo
       高度的透明内边距，实际视觉边距略大
     - 打标必须重编码视频流（-c:v copy 无法叠加滤镜）；
-      GPU 可用时用 h264_nvenc（p5 / cq 19），否则 libx264（medium / crf 18）
+      GPU 可用时按探测结果选 NVENC 编码器（av1_nvenc > hevc_nvenc > h264_nvenc，p5 / cq 19），
+      否则 libx264（medium / crf 18）
     - 不传 logo_png（默认）时保持原 -c:v copy 直拷命令不变
     """
     if logo_png is None:
@@ -92,8 +94,9 @@ def mux_audio_into_video(
         logo_h, logo_corner, orig_w, orig_h,
         logo_hold, logo_fade, logo_rest, logo_pop,
     )
-    if detect_gpu_available():
-        vcodec_args = ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19"]
+    nvenc_codec = detect_nvenc_encoder()
+    if nvenc_codec is not None:
+        vcodec_args = ["-c:v", nvenc_codec, "-preset", "p5", "-cq", "19"]
     else:
         vcodec_args = ["-c:v", "libx264", "-preset", "medium", "-crf", "18"]
     # 输入布局固定 0=视频 1=水印(-loop 1 持续流) 2=音轨，与滤镜链 [0:v]/[1:v] 对齐

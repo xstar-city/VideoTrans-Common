@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 from Common.video_utils.probe import (
-    detect_gpu_available,
+    detect_nvenc_encoder,
     get_video_duration,
     get_video_resolution,
     has_audio_stream,
@@ -238,8 +238,10 @@ def merge_videos(
     - 少量文件（≤ chunk_size）：使用 filter_complex 重编码（robust 模式，统一分辨率/帧率）；
     - 大量文件：分块用 robust 模式合并中间结果，再用 concat demuxer 合并中间结果。
     """
-    use_gpu = detect_gpu_available()
-    gpu_status = "GPU 加速 (h264_nvenc)" if use_gpu else "CPU 模式 (libx264)"
+    nvenc_codec = detect_nvenc_encoder()
+    use_gpu = nvenc_codec is not None
+    video_codec = nvenc_codec if nvenc_codec is not None else "libx264"
+    gpu_status = f"GPU 加速 ({video_codec})" if use_gpu else "CPU 模式 (libx264)"
     print(f"\n--- 合并视频片段 ({video_clips_dir}, {gpu_status}) ---")
 
     video_files = _collect_and_sort_video_clips(video_clips_dir, output_path)
@@ -253,7 +255,6 @@ def merge_videos(
         raise RuntimeError("ffmpeg 未在 PATH 中找到")
 
     if use_gpu:
-        video_codec = "h264_nvenc"
         preset = "p4"
         quality_args = ["-cq", "18", "-b:v", "0"]
     else:

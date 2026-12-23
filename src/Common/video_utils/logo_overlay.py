@@ -159,7 +159,8 @@ def build_logo_filter_chain(logo_h: int, corner: str, main_w: int, main_h: int,
     else:
         chain += "[lg];"
     pos = get_video_corner_xy(corner, main_w, main_h)
-    return f"{chain}[0:v][lg]overlay={pos}:eval=frame:eof_action=pass[v]"
+    # 尾部锁 yuv420p：防 10bit 源经 overlay 落 p010（部分封装/播放器不兼容）
+    return f"{chain}[0:v][lg]overlay={pos}:eval=frame:eof_action=pass,format=yuv420p[v]"
 
 
 def resolve_out_path(video: str | Path, suffix: str) -> Path:

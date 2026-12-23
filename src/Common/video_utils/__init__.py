@@ -18,6 +18,7 @@ from Common.video_utils.ffmpeg_ops import (
 from Common.video_utils.merge import merge_videos
 from Common.video_utils.probe import (
     detect_gpu_available,
+    detect_nvenc_encoder,
     get_audio_duration_ffprobe,
     get_video_dimensions,
     get_video_duration,
@@ -30,6 +31,7 @@ from Common.video_utils.probe import (
 __all__ = [
     # probe
     "detect_gpu_available",
+    "detect_nvenc_encoder",
     "get_audio_duration_ffprobe",
     "get_video_dimensions",
     "get_video_duration",

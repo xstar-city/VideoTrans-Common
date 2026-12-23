@@ -6,6 +6,10 @@ import shutil
 import subprocess
 
 
+# NVENC 编码器优先级：按压缩率择优（AV1 > HEVC > H264）
+_NVENC_CODEC_PRIORITY = ["av1_nvenc", "hevc_nvenc", "h264_nvenc"]
+
+
 # ============================================================
 # GPU 检测
 # ============================================================
@@ -48,6 +52,54 @@ def detect_gpu_available() -> bool:
             pass
 
     return False
+
+
+def detect_nvenc_encoder() -> str | None:
+    """探测 ffmpeg 实际可用的 NVENC 视频编码器，按压缩率择优返回。
+
+    两段式探测：
+    1. 预筛：单次 `ffmpeg -encoders` 解析，不在列表里的候选直接跳过（省时间）；
+       注意该列表只反映编译期支持，与 GPU 实际能力无关；
+    2. 真实编码探测：对预筛通过的候选按 av1_nvenc > hevc_nvenc > h264_nvenc 顺序，
+       逐个跑一次 3 帧小编码（每候选 <1s），returncode == 0 即视为真可用并返回。
+    全部候选失败（或 ffmpeg 不可用）时返回 None（调用方回退 CPU 编码）。
+    """
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    try:
+        result = subprocess.run(
+            [ffmpeg, "-hide_banner", "-encoders"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=10,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    # 预筛：编译期列表先排除一轮，减少真实编码探测次数
+    candidates = [
+        codec for codec in _NVENC_CODEC_PRIORITY if codec in result.stdout
+    ]
+    for codec in candidates:
+        try:
+            probe = subprocess.run(
+                [
+                    ffmpeg, "-hide_banner", "-v", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=256x256:r=25:d=0.1",
+                    "-frames:v", "3",
+                    "-c:v", codec,
+                    "-f", "null", "-",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+        if probe.returncode == 0:
+            return codec
+    return None
 
 
 # ============================================================
